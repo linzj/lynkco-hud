@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:label="MockGeelyMap">
+        <service android:name=".MockGuidanceService" android:exported="true">
+            <intent-filter><action android:name="com.autonavi.amapauto.aidl.json_protocol_service" /></intent-filter>
+        </service>
+        <service android:name="com.autonavi.amapauto.adapter.internal.widget.AutoSimilarWidgetService" android:exported="true">
+            <intent-filter><action android:name="com.similar.widget.view.service" /></intent-filter>
+        </service>
+        <receiver android:name=".MockInput" android:exported="true">
+            <intent-filter><action android:name="mock.PACKET" /></intent-filter>
+        </receiver>
+    </application>
+</manifest>
