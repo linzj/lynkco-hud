@@ -16,8 +16,8 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 /**
- * 实验功能：把一块画布交给地图公开的“桌面小地图”服务，由地图自己渲染。
- * 不注入、不改样式；地图不愿意画就保持透明。
+ * 实验功能：把一块画布交给地图公开的“桌面小地图”服务，由地图自己渲染，
+ * 再由 {@link MapFilter} 在本进程去掉背景。不注入地图；地图不愿意画就保持透明。
  */
 final class MapSurface implements SurfaceHolder.Callback, ServiceConnection {
     private static final int WIDGET = 1;
@@ -26,11 +26,17 @@ final class MapSurface implements SurfaceHolder.Callback, ServiceConnection {
     private final HandlerThread thread = new HandlerThread("map-surface");
     private final Handler worker;
     private IAutoSimilarWidgetViewService remote; // 以下两项仅 worker 线程访问
-    private Surface surface;
+    private MapFilter filter;
+    private int frames;
     private boolean attached;
     private boolean bound;
+    private final boolean raw;
+    private final int clarity;
+    private volatile String state = "未连接";
 
-    MapSurface(Context context, SurfaceView view) {
+    MapSurface(Context context, SurfaceView view, boolean raw, int clarity) {
+        this.raw = raw;
+        this.clarity = clarity;
         this.context = context;
         thread.start();
         worker = new Handler(thread.getLooper());
@@ -44,9 +50,11 @@ final class MapSurface implements SurfaceHolder.Callback, ServiceConnection {
         }
     }
 
+    String state() { return state; }
+
     /** 必须在 SurfaceView 从窗口移除之后调用。 */
     void close() {
-        worker.post(this::detach);
+        worker.post(this::release);
         thread.quitSafely();
         if (bound) context.unbindService(this);
         bound = false;
@@ -57,17 +65,41 @@ final class MapSurface implements SurfaceHolder.Callback, ServiceConnection {
     @Override public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
         Surface s = holder.getSurface();
         worker.post(() -> {
-            detach();
-            surface = s;
+            release();
+            if (!s.isValid()) return;
+            try {
+                filter = new MapFilter(s, width, height, raw, clarity);
+                filter.texture().setOnFrameAvailableListener(x -> draw(), worker);
+            } catch (RuntimeException e) {
+                Log.w("LynkcoHud", "map filter failed: " + e.getMessage());
+                state = "这台设备无法处理地图画面";
+                return;
+            }
             attach();
         });
+    }
+
+    private void draw() {
+        if (filter == null || !attached) return;
+        try {
+            filter.draw();
+            frames++;
+            state = "已收到 " + frames + " 帧";
+        } catch (RuntimeException e) {
+            Log.w("LynkcoHud", "map frame failed: " + e.getMessage());
+        }
+    }
+
+    private void release() {
+        detach();
+        if (filter != null) filter.close();
+        filter = null;
     }
 
     @Override public void surfaceDestroyed(SurfaceHolder holder) {
         CountDownLatch done = new CountDownLatch(1);
         boolean posted = worker.post(() -> {
-            detach();
-            surface = null;
+            release();
             done.countDown();
         });
         try {
@@ -79,12 +111,14 @@ final class MapSurface implements SurfaceHolder.Callback, ServiceConnection {
     }
 
     private void attach() {
-        if (remote == null || surface == null || !surface.isValid() || attached) return;
+        if (remote == null || filter == null || attached) return;
         try {
-            remote.addSurface(surface, WIDGET, 0);
+            remote.addSurface(filter.input, WIDGET, 0);
             attached = true;
+            state = "已连接，等待地图绘制";
         } catch (RemoteException | RuntimeException e) {
             Log.w("LynkcoHud", "addSurface failed: " + e.getClass().getSimpleName());
+            state = "地图拒绝了画布";
         }
     }
 
@@ -92,7 +126,7 @@ final class MapSurface implements SurfaceHolder.Callback, ServiceConnection {
         if (!attached) return;
         attached = false;
         try {
-            if (remote != null && surface != null) remote.removeSurface(surface, WIDGET, 0);
+            if (remote != null && filter != null) remote.removeSurface(filter.input, WIDGET, 0);
         } catch (RemoteException | RuntimeException ignored) {
             // 地图已退出
         }
@@ -110,6 +144,8 @@ final class MapSurface implements SurfaceHolder.Callback, ServiceConnection {
         worker.post(() -> {
             remote = null;
             attached = false;
+            state = "地图已断开，等待恢复";
+            if (filter != null) filter.clear();
         });
     }
 }

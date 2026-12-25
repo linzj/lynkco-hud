@@ -7,7 +7,7 @@ import android.view.Display;
 
 /** 只保存显示设置，不保存任何导航内容。 */
 final class Prefs {
-    static final String BOOT = "boot", MAP = "map", SCALE = "scale", X = "x", Y = "y";
+    static final String BOOT = "boot", MAP = "streets", RAW_MAP = "rawMap", CLARITY = "clarity", SCALE = "scale", X = "x", Y = "y";
     private static final String DISPLAY_ID = "displayId", DISPLAY_NAME = "displayName",
             DISPLAY_SIZE = "displaySize", DISPLAY_UNIQUE = "displayUnique";
 
@@ -50,10 +50,17 @@ final class Prefs {
 
     boolean boot() { return sp.getBoolean(BOOT, false); }
 
-    boolean map() { return sp.getBoolean(MAP, false); }
+    /** 是否显示街道地图。 */
+    boolean map() { return sp.getBoolean(MAP, true); }
+
+    /** 保留地图原来的背景，道路识别不好时使用。 */
+    boolean rawMap() { return sp.getBoolean(RAW_MAP, false); }
 
     /** 三项都是百分比：大小 30-100，横向/纵向位置 0-100。 */
     int scale() { return sp.getInt(SCALE, 80); }
+
+    /** 街道清晰度 0-100。 */
+    int clarity() { return sp.getInt(CLARITY, 50); }
 
     int x() { return sp.getInt(X, 50); }
 

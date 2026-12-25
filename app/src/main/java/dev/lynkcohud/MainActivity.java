@@ -71,8 +71,10 @@ public final class MainActivity extends Activity {
         slider("左右位置", Prefs.X, prefs.x(), 0);
         slider("上下位置", Prefs.Y, prefs.y(), 0);
         option("开机自动启动", Prefs.BOOT, prefs.boot(), null);
-        option("显示真实地图画面（实验）", Prefs.MAP, prefs.map(),
-                "由吉利地图自己绘制，能否显示取决于车机版本。它可能占用桌面上的地图卡片，请停车时试用；有异常就关掉这个开关。");
+        option("显示街道地图", Prefs.MAP, prefs.map(),
+                "街道由吉利地图绘制，能否显示取决于车机版本。它可能占用桌面上的地图卡片，请停车时试用；有异常就关掉这个开关。");
+        slider("街道清晰度", Prefs.CLARITY, prefs.clarity(), 0);
+        option("保留地图背景", Prefs.RAW_MAP, prefs.rawMap(), "只在街道显示不清楚时打开，HUD 上会出现一整块地图。");
     }
 
     @Override protected void onResume() {
@@ -170,7 +172,7 @@ public final class MainActivity extends Activity {
         s.setChecked(value);
         s.setOnCheckedChangeListener((v, on) -> {
             prefs.sp.edit().putBoolean(key, on).apply();
-            if (Prefs.MAP.equals(key)) rebuild();
+            if (!Prefs.BOOT.equals(key)) rebuild();
             if (on && warning != null) new AlertDialog.Builder(this).setMessage(warning).setPositiveButton("知道了", null).show();
         });
         list.addView(s);

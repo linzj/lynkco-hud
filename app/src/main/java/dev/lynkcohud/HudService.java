@@ -79,7 +79,8 @@ public final class HudService extends Service implements DisplayManager.DisplayL
 
     String state() {
         int p = link.lastProtocol();
-        return linkState + "\n" + windowState + "\n已收到 " + link.packets() + " 条数据"
+        String map = window == null ? "" : window.mapState();
+        return linkState + "\n" + windowState + (map.isEmpty() ? "" : "\n街道地图：" + map) + "\n已收到 " + link.packets() + " 条数据"
                 + (p < 0 ? "" : "，最近协议号 " + p);
     }
 

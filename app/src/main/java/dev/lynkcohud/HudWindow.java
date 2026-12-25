@@ -11,6 +11,8 @@ import android.widget.FrameLayout;
 
 /** 副屏上的悬浮窗口：不可触摸、不抢焦点、背景透明。 */
 final class HudWindow {
+    private static final float MAP_W = HudView.H * MapFilter.WIDTH / MapFilter.HEIGHT;
+
     private final Context context;
     private final WindowManager wm;
     private final FrameLayout root;
@@ -27,8 +29,8 @@ final class HudWindow {
         Point size = new Point();
         display.getRealSize(size);
         boolean withMap = prefs.map();
-        // 地图开启时在右侧加一块正方形
-        float virtualW = HudView.W + (withMap ? HudView.H + 10 : 0);
+        // 街道地图放在右侧，3:2
+        float virtualW = HudView.W + (withMap ? MAP_W + 10 : 0);
         float s = Math.min(size.x / virtualW, size.y / HudView.H) * prefs.scale() / 100f;
         int w = Math.round(virtualW * s);
         int h = Math.round(HudView.H * s);
@@ -39,7 +41,7 @@ final class HudWindow {
             surface = new SurfaceView(context);
             surface.setZOrderOnTop(true);
             surface.getHolder().setFormat(PixelFormat.TRANSLUCENT);
-            root.addView(surface, new FrameLayout.LayoutParams(h, h, Gravity.END | Gravity.TOP));
+            root.addView(surface, new FrameLayout.LayoutParams(Math.round(MAP_W * s), h, Gravity.END | Gravity.TOP));
         }
 
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(w, h,
@@ -54,10 +56,13 @@ final class HudWindow {
         lp.y = (size.y - h) * prefs.y() / 100;
         lp.setTitle("LynkcoHud");
         wm.addView(root, lp);
-        map = surface == null ? null : new MapSurface(service, surface);
+        map = surface == null ? null : new MapSurface(service, surface, prefs.rawMap(), prefs.clarity());
     }
 
     void show(Guidance g, boolean frame) { view.show(g, frame); }
+
+    /** @return 街道地图的状态；没有开启时为空 */
+    String mapState() { return map == null ? "" : map.state(); }
 
     void close() {
         try {
