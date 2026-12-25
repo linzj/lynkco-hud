@@ -56,10 +56,13 @@ final class HudWindow {
         lp.y = (size.y - h) * prefs.y() / 100;
         lp.setTitle("LynkcoHud");
         wm.addView(root, lp);
-        map = surface == null ? null : new MapSurface(service, surface, prefs.rawMap(), prefs.clarity());
+        map = surface == null ? null : new MapSurface(service, surface, prefs.rawMap(), prefs.clarity(), prefs.cardType());
     }
 
-    void show(Guidance g, boolean frame) { view.show(g, frame); }
+    void show(Guidance g, boolean frame) {
+        view.show(g, frame);
+        if (map != null) map.navigating(g.status == Guidance.Status.ACTIVE);
+    }
 
     /** @return 街道地图的状态；没有开启时为空 */
     String mapState() { return map == null ? "" : map.state(); }

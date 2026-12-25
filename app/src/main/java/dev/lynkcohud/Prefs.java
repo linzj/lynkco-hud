@@ -7,7 +7,7 @@ import android.view.Display;
 
 /** 只保存显示设置，不保存任何导航内容。 */
 final class Prefs {
-    static final String BOOT = "boot", MAP = "streets", RAW_MAP = "rawMap", CLARITY = "clarity", SCALE = "scale", X = "x", Y = "y";
+    static final String BOOT = "boot", MAP = "streets", RAW_MAP = "rawMap", CLARITY = "clarity", CARD = "cardType", SCALE = "scale", X = "x", Y = "y";
     private static final String DISPLAY_ID = "displayId", DISPLAY_NAME = "displayName",
             DISPLAY_SIZE = "displaySize", DISPLAY_UNIQUE = "displayUnique";
 
@@ -58,6 +58,9 @@ final class Prefs {
 
     /** 三项都是百分比：大小 30-100，横向/纵向位置 0-100。 */
     int scale() { return sp.getInt(SCALE, 80); }
+
+    /** 告诉地图画哪种桌面卡片：旧版 0 小、1 大，新版 4 小、5 大。 */
+    int cardType() { return sp.getInt(CARD, 1); }
 
     /** 街道清晰度 0-100。 */
     int clarity() { return sp.getInt(CLARITY, 50); }

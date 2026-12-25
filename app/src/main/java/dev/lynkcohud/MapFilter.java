@@ -24,25 +24,40 @@ final class MapFilter {
     private static final String VERTEX = "attribute vec2 p; uniform mat4 m; varying vec2 v; varying vec2 q;"
             + "void main(){ q = p*0.5+0.5; v = (m*vec4(q,0.,1.)).xy; gl_Position = vec4(p,0.,1.); }";
     /*
-     * 道路是“比两侧都亮的细条”，日间和夜间底图都成立；大片的绿地、水面、楼块只有一侧有边，不会被选中。
-     * 路线和路况用高饱和色，按颜色直接保留。
+     * 道路 = 与底色有明暗差、沿某个方向连续延伸、并且两侧都不是道路的细条。
+     * 文字笔画太短，图标和楼块不够细长，因此会被去掉。路线和路况用高饱和色，保留原来的颜色。
      */
     private static final String FRAGMENT = "#extension GL_OES_EGL_image_external : require\n"
-            + "precision highp float; varying vec2 v; varying vec2 q; uniform samplerExternalOES t; uniform mat4 m; uniform float raw; uniform float edge;"
-            + "vec3 at(vec2 o){ return texture2D(t,(m*vec4(q+o/vec2(720.,480.),0.,1.)).xy).rgb; }"
+            + "precision highp float; varying vec2 v; varying vec2 q; uniform samplerExternalOES t; uniform mat4 m;"
+            + "uniform float raw; uniform float edge; uniform vec3 bg; uniform float side; uniform float dark;"
             + "float lum(vec3 c){ return dot(c,vec3(.299,.587,.114)); }"
-            + "float side(float l,vec2 d){ return l-max(lum(at(d)),lum(at(-d))); }"
-            + "float ridge(float l,float r){ float d=r*.7071; return max("
-            + "max(side(l,vec2(r,0.)),side(l,vec2(0.,r))),max(side(l,vec2(d,d)),side(l,vec2(d,-d)))); }"
+            // x：像道路的程度；y：像路线或路况的程度
+            + "vec2 mark(vec3 c){ float l=lum(c)-lum(bg), hi=max(c.r,max(c.g,c.b)), lo=min(c.r,min(c.g,c.b));"
+            + "float e=edge*mix(1.,.6,dark); float road=smoothstep(e*.35,e*.8,l*side);"
+            + "vec3 h=abs(c-bg-l); road*=1.-dark*smoothstep(.03,.05,max(h.r,max(h.g,h.b))-abs(l)*.15);"
+            + "float w=mix(.4,.3,dark);"
+            + "return vec2(road,smoothstep(.45,.6,(hi-lo)/max(hi,.01))*smoothstep(w,w+mix(.15,.1,dark),hi)); }"
+            + "vec2 at(vec2 o){ return mark(texture2D(t,(m*vec4(q+o/vec2(720.,480.),0.,1.)).xy).rgb); }"
+            + "vec2 pair(vec2 d){ vec2 a=at(d), b=at(-d); return vec2(max(a.x,a.y)+max(b.x,b.y),a.y+b.y); }"
+            + "float gap(vec2 d){ return 1.-max(at(d).x,at(-d).x); }"
+            + "float gaps(float r){ float d=r*.7071; return max(max(gap(vec2(r,0.)),gap(vec2(0.,r))),"
+            + "max(gap(vec2(d,d)),gap(vec2(d,-d)))); }"
             + "void main(){ vec3 c=texture2D(t,v).rgb; vec2 e=min(q,1.-q)*vec2(12.,8.);"
             + "float fade=clamp(min(e.x,e.y),0.,1.);"
             + "if(raw>.5){ gl_FragColor=vec4(c*fade,fade); return; }"
-            + "float l=lum(c), hi=max(c.r,max(c.g,c.b)), lo=min(c.r,min(c.g,c.b));"
-            + "float line=max(ridge(l,5.),max(ridge(l,11.),ridge(l,20.)));"
-            + "float road=smoothstep(edge*.35,edge,line)*.85;"
-            + "float route=smoothstep(.5,.65,(hi-lo)/max(hi,.01))*smoothstep(.45,.6,hi);"
-            + "vec3 o=mix(vec3(road),c/max(hi,.01),route);"
-            + "gl_FragColor=vec4(o,max(road,route))*fade; }";
+            + "vec2 k=mark(c), run=vec2(0.);"
+            + "if(k.x+k.y<.02){ gl_FragColor=vec4(0.); return; }"
+            + "for(int i=0;i<12;i++){ float a=float(i)*.261799; vec2 d=vec2(cos(a),sin(a));"
+            + "vec2 s=(pair(d*5.)+pair(d*10.)+pair(d*16.))/6.;"
+            + "run=max(run,vec2(smoothstep(.733,.9,s.x),smoothstep(.65,.817,s.y))); }"
+            + "float road=k.x*run.x*max(gaps(12.),gaps(26.))*.85, route=k.y*run.y;"
+            + "vec3 o=mix(vec3(1.),c/max(max(c.r,max(c.g,c.b)),.01),route);"
+            + "gl_FragColor=vec4(o,1.)*max(road,route)*fade; }";
+    private static final String COPY = "#extension GL_OES_EGL_image_external : require\n"
+            + "precision mediump float; varying vec2 v; uniform samplerExternalOES t; void main(){ gl_FragColor=texture2D(t,v); }";
+    private static final int THUMB_W = 120, THUMB_H = 80;
+    /** 每隔多少帧重新判断一次底色。 */
+    private static final int PALETTE_FRAMES = 10;
 
     final Surface input;
     private final boolean raw;
@@ -52,7 +67,12 @@ final class MapFilter {
     private final EGLContext context;
     private final EGLSurface output;
     private final FloatBuffer quad; // 绘制期间不能被回收
-    private final int width, height, program;
+    private final int width, height, program, copy;
+    private final int[] thumb = new int[1];
+    private final ByteBuffer pixels = ByteBuffer.allocateDirect(THUMB_W * THUMB_H * 4);
+    private final byte[] bytes = new byte[THUMB_W * THUMB_H * 4];
+    private Palette palette;
+    private int untilPalette;
     private final float[] matrix = new float[16];
 
     /**
@@ -80,13 +100,8 @@ final class MapFilter {
             made = EGL14.eglCreateWindowSurface(egl, configs[0], hud, new int[] {EGL14.EGL_NONE}, 0);
             check(made != null && made != EGL14.EGL_NO_SURFACE);
             check(EGL14.eglMakeCurrent(egl, made, made, context));
-            program = GLES20.glCreateProgram();
-            GLES20.glAttachShader(program, shader(GLES20.GL_VERTEX_SHADER, VERTEX));
-            GLES20.glAttachShader(program, shader(GLES20.GL_FRAGMENT_SHADER, FRAGMENT));
-            GLES20.glBindAttribLocation(program, 0, "p");
-            GLES20.glLinkProgram(program);
-            GLES20.glGetProgramiv(program, GLES20.GL_LINK_STATUS, count, 0);
-            check(count[0] != 0);
+            program = program(FRAGMENT);
+            copy = program(COPY);
         } catch (RuntimeException e) {
             destroy(made);
             throw e;
@@ -104,6 +119,15 @@ final class MapFilter {
             GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, wrap, GLES20.GL_CLAMP_TO_EDGE);
         }
         input = new Surface(texture);
+        int[] small = new int[1];
+        GLES20.glGenTextures(1, small, 0);
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, small[0]);
+        GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, THUMB_W, THUMB_H, 0, GLES20.GL_RGBA,
+                GLES20.GL_UNSIGNED_BYTE, null);
+        GLES20.glGenFramebuffers(1, thumb, 0);
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, thumb[0]);
+        GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D, small[0], 0);
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0);
         clear();
     }
 
@@ -112,13 +136,36 @@ final class MapFilter {
     void draw() {
         texture.updateTexImage();
         texture.getTransformMatrix(matrix);
-        GLES20.glViewport(0, 0, width, height);
+        if (!raw && --untilPalette < 0) {
+            untilPalette = PALETTE_FRAMES;
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, thumb[0]);
+            paint(copy, THUMB_W, THUMB_H);
+            pixels.rewind();
+            GLES20.glReadPixels(0, 0, THUMB_W, THUMB_H, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, pixels);
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0);
+            pixels.rewind();
+            pixels.get(bytes);
+            palette = Palette.of(bytes);
+        }
         GLES20.glUseProgram(program);
-        GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(program, "m"), 1, false, matrix, 0);
-        GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "raw"), raw ? 1 : 0);
-        GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "edge"), edge);
-        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
+        GLES20.glUniform1f(at("raw"), raw ? 1 : 0);
+        GLES20.glUniform1f(at("edge"), edge);
+        if (palette != null) {
+            GLES20.glUniform3f(at("bg"), palette.r, palette.g, palette.b);
+            GLES20.glUniform1f(at("side"), palette.roadSign);
+            GLES20.glUniform1f(at("dark"), palette.dark() ? 1 : 0);
+        }
+        paint(program, width, height);
         EGL14.eglSwapBuffers(egl, output);
+    }
+
+    private int at(String uniform) { return GLES20.glGetUniformLocation(program, uniform); }
+
+    private void paint(int with, int w, int h) {
+        GLES20.glViewport(0, 0, w, h);
+        GLES20.glUseProgram(with);
+        GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(with, "m"), 1, false, matrix, 0);
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
     }
 
     /** 地图断开后清空，不留下过时的画面。 */
@@ -140,6 +187,18 @@ final class MapFilter {
         if (s != null && s != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(egl, s);
         EGL14.eglDestroyContext(egl, context);
         EGL14.eglReleaseThread();
+    }
+
+    private static int program(String fragment) {
+        int p = GLES20.glCreateProgram();
+        GLES20.glAttachShader(p, shader(GLES20.GL_VERTEX_SHADER, VERTEX));
+        GLES20.glAttachShader(p, shader(GLES20.GL_FRAGMENT_SHADER, fragment));
+        GLES20.glBindAttribLocation(p, 0, "p");
+        GLES20.glLinkProgram(p);
+        int[] ok = new int[1];
+        GLES20.glGetProgramiv(p, GLES20.GL_LINK_STATUS, ok, 0);
+        check(ok[0] != 0);
+        return p;
     }
 
     private static int shader(int type, String source) {

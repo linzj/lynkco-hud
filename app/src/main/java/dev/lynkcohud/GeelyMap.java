@@ -8,7 +8,7 @@ import android.content.pm.PackageManager;
 
 /** 车机自带地图的公开入口。本应用只会与这一个包通信。 */
 final class GeelyMap {
-    static final String PACKAGE = "com.geely.map";
+    static final String PACKAGE = BuildConfig.MAP_PACKAGE; // 正式版固定为 com.geely.map
 
     private GeelyMap() {}
 

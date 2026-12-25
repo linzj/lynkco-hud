@@ -31,7 +31,15 @@ public final class AutoSimilarWidgetService extends Service {
     }
 
     private void render(Surface s) {
-        while (target == s && s.isValid()) {
+        // adb shell setprop debug.mockmap.frames 50：每次递画布只画 50 帧就停住，用来测试恢复
+        int left;
+        try {
+            left = Integer.parseInt(new java.io.BufferedReader(new java.io.InputStreamReader(Runtime.getRuntime()
+                    .exec("getprop debug.mockmap.frames").getInputStream())).readLine());
+        } catch (java.io.IOException | NumberFormatException e) {
+            left = Integer.MAX_VALUE;
+        }
+        while (left-- > 0 && target == s && s.isValid()) {
             try {
                 Canvas c = s.lockCanvas(null);
                 draw(c, SystemClock.elapsedRealtime());
@@ -43,8 +51,14 @@ public final class AutoSimilarWidgetService extends Service {
         }
     }
 
-    private static void draw(Canvas c, long now) {
+    private void draw(Canvas c, long now) {
         boolean night = now / 10_000 % 2 == 1;
+        // 可选：放入 files/day.png 和 files/night.png，用真实地图截图测试
+        android.graphics.Bitmap shot = android.graphics.BitmapFactory.decodeFile(getFilesDir() + (night ? "/night.png" : "/day.png"));
+        if (shot != null) {
+            c.drawBitmap(shot, null, new android.graphics.Rect(0, 0, c.getWidth(), c.getHeight()), new Paint(Paint.FILTER_BITMAP_FLAG));
+            return;
+        }
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         c.drawColor(night ? 0xFF1B2230 : 0xFFF1EFEA);
         c.scale(c.getWidth() / 720f, c.getHeight() / 480f);

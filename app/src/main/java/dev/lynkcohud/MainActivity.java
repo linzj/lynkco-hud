@@ -74,6 +74,17 @@ public final class MainActivity extends Activity {
         option("显示街道地图", Prefs.MAP, prefs.map(),
                 "街道由吉利地图绘制，能否显示取决于车机版本。它可能占用桌面上的地图卡片，请停车时试用；有异常就关掉这个开关。");
         slider("街道清晰度", Prefs.CLARITY, prefs.clarity(), 0);
+        Button card = button(null);
+        card.setText("地图卡片类型：" + prefs.cardType());
+        card.setOnClickListener(v -> {
+            int[] types = {1, 0, 5, 4};
+            new AlertDialog.Builder(this).setTitle("街道闪烁或大小不对时，换一种试试")
+                    .setItems(new String[] {"1 · 大卡片（默认）", "0 · 小卡片", "5 · 新版大卡片", "4 · 新版小卡片"}, (dialog, i) -> {
+                        prefs.sp.edit().putInt(Prefs.CARD, types[i]).apply();
+                        card.setText("地图卡片类型：" + types[i]);
+                        rebuild();
+                    }).show();
+        });
         option("保留地图背景", Prefs.RAW_MAP, prefs.rawMap(), "只在街道显示不清楚时打开，HUD 上会出现一整块地图。");
     }
 

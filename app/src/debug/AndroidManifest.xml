@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 仅调试版：用高德官方车机版测试 -->
+    <queries>
+        <package android:name="com.autonavi.amapauto" />
+    </queries>
+</manifest>
